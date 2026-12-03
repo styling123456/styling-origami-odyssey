@@ -41,7 +41,7 @@
         <div class="section-head"><div><span class="map-mark" data-icon="map"></span><h2 id="atlas-title">冒险地图</h2><span class="atlas-count" id="atlas-count">0 / 4 章通关</span></div><button class="map-link" data-act="levels">选择关卡 <span data-icon="map"></span></button></div>
         <div id="chapter-cards" class="chapter-cards"></div>
       </section>
-      <footer class="home-footer"><div class="shortcuts"><span class="shortcuts-heading"><span data-icon="keyboard"></span>快捷操作</span><span><kbd>←</kbd><kbd>→</kbd> 移动</span><span><kbd>空格</kbd> 跳跃</span><span><kbd>Shift</kbd> 滑翔</span><span><kbd>X</kbd> 冲刺</span><span><kbd>E</kbd> 烟花</span></div><div class="touch-hint"><span data-icon="touch"></span> 支持双手触控</div><span class="save-note"><span data-icon="saved"></span> 进度自动保存</span></footer>
+      <footer class="home-footer"><div class="shortcuts"><span class="shortcuts-heading"><span data-icon="keyboard"></span>快捷操作</span><span><kbd>←</kbd><kbd>→</kbd> 移动</span><span><kbd>空格</kbd> 跳跃</span><span><kbd>Shift</kbd> 滑翔</span><span><kbd>X</kbd> 冲刺</span><span><kbd>E</kbd> 烟花</span></div><div class="touch-hint"><span data-icon="touch"></span> 左手滑动换向，右手点按跳跃</div><span class="save-note"><span data-icon="saved"></span> 进度自动保存</span></footer>
     </div>
   </main>
 
@@ -49,14 +49,23 @@
     <header class="game-head">
       <div class="game-chapter"><img src="./assets/fox.svg" alt="" width="35" height="34"><div><small id="hud-chapter-no"></small><strong id="hud-chapter"></strong></div></div>
       <div class="route" aria-label="关卡进度"><span data-icon="flag"></span><div><i id="route-fill"></i></div><span id="route-pct">0%</span></div>
-      <div class="game-vitals"><span class="vital stars" title="已收集星星"><span data-icon="star"></span><b id="hud-stars"></b></span><span class="vital score" title="分数"><span data-icon="trophy"></span><b id="hud-score"></b></span><span class="vital" id="timer" title="剩余时间"><span data-icon="clock"></span><b id="hud-time"></b></span><button class="tool square" data-act="pause" aria-label="暂停" title="暂停（Esc）"><span data-icon="pause"></span></button></div>
+      <div class="game-vitals"><span class="vital stars" title="已收集星星"><span data-icon="star"></span><b id="hud-stars"></b></span><span class="vital score" title="分数"><span data-icon="trophy"></span><b id="hud-score"></b></span><span class="vital" id="timer" title="剩余时间"><span data-icon="clock"></span><b id="hud-time"></b></span><button class="tool square" data-act="pause" aria-label="暂停" title="暂停"><span data-icon="pause"></span></button></div>
     </header>
     <div class="stage"><canvas id="world" aria-label="折纸小狐狸平台跳跃游戏"></canvas><div id="scene-note" role="status"></div><div id="combo"></div></div>
-    <div class="game-foot"><div class="powers"><span class="energy"><span data-icon="wing"></span>纸翼 <i><em id="wing-fill"></em></i></span><span><span data-icon="dash"></span><b id="hud-dash">就绪</b></span><span><span data-icon="fire"></span><b id="hud-ammo"></b></span><span id="active-effect"></span></div><div class="key-recap">空格 跳跃 <i>·</i> Shift 滑翔 <i>·</i> X 冲刺 <i>·</i> E 烟花</div></div>
-    <div class="touch-deck" aria-label="触屏操作">
-      <div class="directions"><button data-control="left" aria-label="向左移动"><span data-icon="left"></span></button><button data-control="right" aria-label="向右移动"><span data-icon="right"></span></button></div>
-      <div class="actions"><button data-control="fire" aria-label="释放烟花"><span data-icon="fire"></span><small>烟花</small></button><button data-control="dash" aria-label="冲刺"><span data-icon="dash"></span><small>冲刺</small></button><button data-control="glide" aria-label="滑翔"><span data-icon="wing"></span><small>滑翔</small></button><button data-control="jump" aria-label="跳跃"><span data-icon="up"></span><small>跳跃</small></button></div>
-    </div>
+    <footer class="game-foot touch-deck">
+      <div class="directions" role="group" aria-label="方向盘，可左右滑动换向">
+        <button data-control="left" aria-label="向左移动"><span data-icon="left"></span></button>
+        <button data-control="right" aria-label="向右移动"><span data-icon="right"></span></button>
+      </div>
+      <div class="powers"><span class="energy"><span data-icon="wing"></span>纸翼 <i><em id="wing-fill"></em></i></span><span class="keyboard-stat"><span data-icon="dash"></span><b id="hud-dash">就绪</b></span><span class="keyboard-stat"><span data-icon="fire"></span><b id="hud-ammo"></b></span><span id="active-effect"></span></div>
+      <div class="key-recap">空格 跳跃 <i>·</i> Shift 滑翔 <i>·</i> X 冲刺 <i>·</i> E 烟花</div>
+      <div class="actions" role="group" aria-label="动作">
+        <button data-control="fire" aria-label="释放烟花"><span data-icon="fire"></span><small>烟花</small><b id="touch-ammo">1</b></button>
+        <button data-control="dash" aria-label="冲刺"><span data-icon="dash"></span><small id="touch-dash">冲刺</small></button>
+        <button data-control="glide" aria-label="滑翔"><span data-icon="wing"></span><small>滑翔</small></button>
+        <button data-control="jump" aria-label="跳跃"><span data-icon="up"></span><small>跳跃</small></button>
+      </div>
+    </footer>
   </main>
   <dialog id="sheet-dialog" aria-labelledby="dialog-title"><div class="dialog-paper"><button class="tool square dialog-close" data-act="close" title="关闭" aria-label="关闭"><span data-icon="close"></span></button><div id="dialog-content"></div></div></dialog>
   <script type="module" src="./app.js"></script>

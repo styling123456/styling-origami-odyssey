@@ -7,6 +7,10 @@ import { icon, fillIcons } from './icons.js';
 const $ = selector => document.querySelector(selector);
 const home = $('#home'), game = $('#game'), dialog = $('#sheet-dialog');
 const content = $('#dialog-content'), canvas = $('#world');
+const directions = $('.directions'), touchDeck = $('.touch-deck');
+const touchButtons = new Map(Array.from(touchDeck.querySelectorAll('[data-control]'), b => [b.dataset.control,b]));
+const touchLayout = matchMedia('(any-pointer: coarse), (max-width: 700px)');
+let hasTouch = navigator.maxTouchPoints > 0;
 const audio = createAudio(), painter = createPainter(canvas);
 const saveKey = 'styling.origami.v1';
 const pad = n => String(n).padStart(2, '0');
@@ -48,10 +52,13 @@ let noteUntil = 0, cameraSnap = true;
 const pendingEvents = [], keys = new Set(), pointers = new Map(), edges = new Set();
 const codes = { ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right', Space:'jump',
   ShiftLeft:'glide', ShiftRight:'glide', KeyX:'dash', KeyE:'fire' };
-function active(name) {
-  for (const key of keys) if (codes[key] === name) return true;
+function touchHeld(name) {
   for (const action of pointers.values()) if (action === name) return true;
   return false;
+}
+function active(name) {
+  for (const key of keys) if (codes[key] === name) return true;
+  return touchHeld(name);
 }
 const actionButton = (action, label, shape, style = 'paper') =>
   '<button class="button ' + style + '" data-act="' + action + '">' + icon(shape) + label + '</button>';
@@ -86,8 +93,10 @@ function releaseInput() {
   for (const b of document.querySelectorAll('[data-control].pressed')) b.classList.remove('pressed');
 }
 function sampleInput() {
-  const input = { move: Number(active('right')) - Number(active('left')), jump: active('jump'), glide: active('glide'),
-    jumpPressed: edges.has('jump'), dashPressed: edges.has('dash'), firePressed: edges.has('fire') };
+  const p = run.player, jumpPressed = edges.has('jump');
+  const holdToGlide = touchHeld('jump') && !p.grounded && (p.vy >= 0 || p.gliding);
+  const input = { move: Number(active('right')) - Number(active('left')), jump: active('jump') || jumpPressed,
+    glide: active('glide') || holdToGlide, jumpPressed, dashPressed: edges.has('dash'), firePressed: edges.has('fire') };
   edges.clear();
   return input;
 }
@@ -111,7 +120,13 @@ function showLevels() {
 const helpControls = '<dl class="help-list"><dt><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd></dt><dd>左右移动</dd>' +
   '<dt><kbd>空格</kbd></dt><dd>轻点小跳，长按高跳。空中再按可二段跳。</dd><dt><kbd>Shift</kbd></dt><dd>按住展开纸翼，落地恢复能量。</dd>' +
   '<dt><kbd>X</kbd></dt><dd>短距冲刺。飞越缺口时可留下一座回声纸桥。</dd><dt><kbd>E</kbd></dt><dd>消耗一枚烟花，清除附近墨团和炮弹。</dd>' +
-  '<dt><kbd>Esc</kbd></dt><dd>暂停或继续</dd></dl><p class="dialog-text">触屏时，左手控制方向，右手可同时跳跃、滑翔或释放道具。</p>';
+  '<dt><kbd>Esc</kbd></dt><dd>暂停或继续</dd></dl>';
+const touchGuide = '<dl class="help-list"><dt>' + icon('touch') + '方向盘</dt><dd>左手按住一侧移动，左右滑动换向。滑回中间或松手停下。</dd>' +
+  '<dt>' + icon('up') + '跳跃</dt><dd>右手轻点小跳，长按高跳。空中松开再点可二段跳。</dd>' +
+  '<dt>' + icon('wing') + '滑翔</dt><dd>跳起后持续按住跳跃，下落时自动展开纸翼。也可以单独按住滑翔，松手收翼。</dd>' +
+  '<dt>' + icon('dash') + '冲刺</dt><dd>点一下向前冲。在缺口上方冲刺可留下回声纸桥。</dd>' +
+  '<dt>' + icon('fire') + '烟花</dt><dd>点一下清除附近危险，角标显示剩余弹药。</dd>' +
+  '<dt>' + icon('pause') + '暂停</dt><dd>点右上角暂停，可从原位置继续。</dd></dl>';
 const helpField = '<div class="field-notes"><p><strong>纸岛。</strong> 踩纸花可以弹高，黄色裂纹纸台会碎落。踏上移动岛会随它前进，展开纸翼可乘风升高。</p>' +
   '<p><strong>星星与补给。</strong> 连续收星提高得分。从下方顶纸盒，再跳起拾取道具。金钥匙值 300 分，另外补一枚烟花。</p>' +
   '<p><strong>气球与墨团。</strong> 跳起抓住气球，跳跃或冲刺可松手。从上方踩墨团会反弹，长按跳跃弹得更高。</p>' +
@@ -128,7 +143,8 @@ function showHelp(tab = 'controls') {
   const tabs = [['controls','操作'],['field','机关与道具'],['sound','声音']];
   showPanel('help',heading('FIELD GUIDE','玩法说明') + '<div class="tabs">' + tabs.map(([key,label]) =>
     '<button data-help="' + key + '" aria-pressed="' + (tab === key) + '">' + label + '</button>').join('') + '</div>' +
-    (tab === 'sound' ? soundRows() : tab === 'field' ? helpField : helpControls));
+    (tab === 'sound' ? soundRows() : tab === 'field' ? helpField :
+      document.documentElement.classList.contains('touch-ui') ? touchGuide : helpControls));
 }
 function showPause() {
   if (!run || run.status !== 'playing') return;
@@ -259,6 +275,13 @@ function updateHUD() {
   $('#timer').classList.toggle('danger',run.remaining <= 20);
   $('#hud-ammo').textContent = '×' + run.ammo + (run.fireCooldown > 0 ? ' · 冷却':'');
   $('#hud-dash').textContent = run.dashCooldown > 0 ? run.dashCooldown.toFixed(1) + 's' : '就绪';
+  if (document.documentElement.classList.contains('touch-ui')) {
+    $('#touch-ammo').textContent = run.ammo;
+    $('#touch-dash').textContent = run.dashCooldown > 0 ? Math.ceil(run.dashCooldown*10)/10 + 's' : '冲刺';
+    touchButtons.get('fire').setAttribute('aria-disabled',String(!run.ammo || run.fireCooldown > 0));
+    touchButtons.get('dash').setAttribute('aria-disabled',String(run.dashCooldown > 0));
+    touchButtons.get('glide').classList.toggle('deployed',run.player.gliding);
+  }
   $('#wing-fill').style.width = run.glideEnergy*100 + '%';
   $('#active-effect').textContent = [run.shield ? '护盾':'',run.magnet > 0 ? '磁铁 ' + Math.ceil(run.magnet) + 's':'',run.rainbow > 0 ? '彩虹 ' + Math.ceil(run.rainbow) + 's':''].filter(Boolean).join(' · ');
   const combo = $('#combo'); combo.classList.toggle('show',run.combo > 1); if (run.combo > 1) combo.textContent = '连星 ×' + run.combo;
@@ -353,20 +376,50 @@ window.addEventListener('keydown',e => {
   keys.add(e.code);
 });
 window.addEventListener('keyup',e => { if (codes[e.code]) { if (mode === 'play') e.preventDefault(); keys.delete(e.code); } });
-for (const button of document.querySelectorAll('[data-control]')) {
-  const action = button.dataset.control;
-  button.addEventListener('pointerdown',e => {
-    if (mode !== 'play') return;
-    e.preventDefault();
-    if (!active(action)) edges.add(action);
-    pointers.set(e.pointerId,action); button.setPointerCapture(e.pointerId); button.classList.add('pressed');
-  });
-  const release = e => { pointers.delete(e.pointerId); if (!active(action)) button.classList.remove('pressed'); };
-  button.addEventListener('pointerup',release); button.addEventListener('pointercancel',release); button.addEventListener('lostpointercapture',release);
-  button.addEventListener('contextmenu',e=>e.preventDefault());
+function steerAt(x) {
+  const rect = directions.getBoundingClientRect();
+  const offset = x - rect.left - rect.width/2;
+  if (Math.abs(offset) < rect.width*.075) return null;
+  return offset < 0 ? 'left' : 'right';
 }
+function setTouch(id,action) {
+  const old = pointers.get(id);
+  if (old === action) return;
+  if (action && !active(action)) edges.add(action);
+  if (action === undefined) pointers.delete(id);
+  else pointers.set(id,action);
+  if (old && !touchHeld(old)) touchButtons.get(old).classList.remove('pressed');
+  if (action) touchButtons.get(action).classList.add('pressed');
+}
+touchDeck.addEventListener('pointerdown',e => {
+  const onPad = directions.contains(e.target);
+  const button = e.target.closest('[data-control]');
+  if (mode !== 'play' || (!onPad && !button) || e.button !== 0) return;
+  e.preventDefault();
+  (button || directions).setPointerCapture(e.pointerId);
+  setTouch(e.pointerId,onPad ? steerAt(e.clientX) : button.dataset.control);
+});
+touchDeck.addEventListener('pointermove',e => {
+  if (pointers.has(e.pointerId) && directions.contains(e.target)) setTouch(e.pointerId,steerAt(e.clientX));
+});
+for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+  touchDeck.addEventListener(event,e => setTouch(e.pointerId,undefined));
+}
+touchDeck.addEventListener('contextmenu',e=>e.preventDefault());
+matchMedia('(orientation: landscape)').addEventListener('change',releaseInput);
+function updateControlLayout() {
+  const touch = hasTouch || touchLayout.matches;
+  if (document.documentElement.classList.contains('touch-ui') === touch) return;
+  document.documentElement.classList.toggle('touch-ui',touch);
+  releaseInput();
+  if (panel === 'help' && helpTab === 'controls') showHelp();
+}
+touchLayout.addEventListener('change',updateControlLayout);
 function unlock() { void audio.unlock(); }
-window.addEventListener('pointerdown',unlock,{capture:true});
+window.addEventListener('pointerdown',e=>{
+  if (e.pointerType === 'touch' && !hasTouch) { hasTouch = true; updateControlLayout(); }
+  unlock();
+},{capture:true});
 window.addEventListener('click',unlock,{capture:true});
 window.addEventListener('keydown',unlock,{capture:true});
 window.addEventListener('blur',()=>{ releaseInput(); if (mode === 'play') showPause(); });
@@ -387,5 +440,5 @@ window.addEventListener('resize',resizeGame);
 new ResizeObserver(resizeGame).observe(canvas.parentElement);
 document.addEventListener('fullscreenchange',updateFullscreen);
 document.addEventListener('webkitfullscreenchange',updateFullscreen);
-fillIcons(); updateFullscreen(); updateSound(); refreshHome(); audio.setScene('home');
+updateControlLayout(); fillIcons(); updateFullscreen(); updateSound(); refreshHome(); audio.setScene('home');
 requestAnimationFrame(frame);
