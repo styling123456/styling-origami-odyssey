@@ -58,34 +58,51 @@ test('real keyboard actions, pickup, pause, continue and restart', async ({ page
   expect(errors).toEqual([]);
 });
 
-test('portrait and landscape support two real touch contacts outside the playing field', async ({browser,baseURL}) => {
+async function finger(page,name,id) {
+  const box = await page.locator('[data-control="' + name + '"]').boundingBox();
+  return {x:box.x+box.width/2,y:box.y+box.height/2,id,radiusX:3,radiusY:3};
+}
+
+test('phone controls fit thumbs and a held direction can slide while jumping', async ({browser,baseURL}) => {
   const context = await browser.newContext({isMobile:true,hasTouch:true,viewport:{width:390,height:844},deviceScaleFactor:2});
   const page = await context.newPage(), client = await context.newCDPSession(page);
   const errors = []; page.on('pageerror',e=>errors.push(e.message));
   await page.goto(baseURL);
+  await page.getByRole('button',{name:'玩法说明'}).tap();
+  await expect(page.locator('dialog kbd:visible')).toHaveCount(0);
+  await expect(page.locator('dialog')).toContainText('换向');
+  await page.getByRole('button',{name:'关闭',exact:true}).tap();
   await page.getByRole('button',{name:'开始冒险'}).tap();
-  async function contact(name,id) {
-    const b = await page.locator('[data-control="' + name + '"]').boundingBox();
-    return {x:b.x+b.width/2,y:b.y+b.height/2,id,radiusX:3,radiusY:3};
-  }
-  for (const size of [{width:390,height:844},{width:844,height:390}]) {
+  const touch = (type,...touchPoints) => client.send('Input.dispatchTouchEvent',{type,touchPoints});
+  for (const size of [{width:320,height:568},{width:390,height:844},{width:844,height:390},{width:667,height:375}]) {
     await page.setViewportSize(size);
     const field = await page.locator('#world').boundingBox(), buttons = await page.locator('.touch-deck').boundingBox();
     expect(buttons.y).toBeGreaterThanOrEqual(field.y+field.height-1);
-    const right = await contact('right',1), jump = await contact('jump',2);
-    await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[right]});
-    await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[right,jump]});
+    for (const button of await page.locator('[data-control], [data-act="pause"]').all()) {
+      const b = await button.boundingBox();
+      expect(b.width).toBeGreaterThanOrEqual(44); expect(b.height).toBeGreaterThanOrEqual(44);
+      expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x+b.width).toBeLessThanOrEqual(size.width);
+    }
+    const left = await finger(page,'left',1), right = await finger(page,'right',1), jump = await finger(page,'jump',2);
+    const middle = {...right,x:(left.x+right.x)/2};
+    await touch('touchStart',right);
+    await touch('touchStart',right,jump);
     await expect(page.locator('.touch-deck button.pressed')).toHaveCount(2);
-    await page.waitForTimeout(190);
-    await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[right]});
-    await expect(page.locator('.touch-deck button.pressed')).toHaveCount(1);
-    await page.waitForTimeout(230);
-    await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await touch('touchMove',left,jump);
+    await expect(page.locator('[data-control="left"]')).toHaveClass(/pressed/);
+    await expect(page.locator('[data-control="right"]')).not.toHaveClass(/pressed/);
+    await touch('touchMove',middle,jump);
+    await expect(page.locator('.directions .pressed')).toHaveCount(0);
+    await expect(page.locator('[data-control="jump"]')).toHaveClass(/pressed/);
+    await touch('touchMove',right,jump);
+    await touch('touchEnd',jump);
+    await expect(page.locator('[data-control="right"]')).toHaveClass(/pressed/);
+    if (size.width === 320) await expect(page.locator('#route-pct')).not.toHaveText('0%');
+    await touch('touchCancel');
     await expect(page.locator('.touch-deck button.pressed')).toHaveCount(0);
     const bounds = await page.evaluate(()=>({scroll:scrollY,width:document.documentElement.scrollWidth,viewport:innerWidth}));
     expect(bounds.scroll).toBe(0); expect(bounds.width).toBe(bounds.viewport);
   }
-  await expect(page.locator('#route-pct')).not.toHaveText('0%');
   expect(errors).toEqual([]); await context.close();
 });
 
@@ -102,6 +119,79 @@ async function controlledFrames(page) {
     window.gameFrame = ticks => { stamp += ticks * 1000/120; loop(stamp); };
   });
 }
+async function advance(page,ticks) {
+  await page.evaluate(count => {
+    while (count > 0) {
+      const n = Math.min(8,count);
+      window.gameFrame(n); count -= n;
+    }
+  },ticks);
+}
+
+test('holding the touch jump opens the wings and action buttons report supplies and cooldowns', async ({browser,baseURL}) => {
+  const ctx = await browser.newContext({isMobile:true,hasTouch:true,viewport:{width:390,height:844}});
+  const page = await ctx.newPage(), client = await ctx.newCDPSession(page);
+  await controlledFrames(page); await page.goto(baseURL);
+  await page.getByRole('button',{name:'开始冒险'}).tap();
+  await advance(page,12);
+  const jump = await finger(page,'jump',2), glide = await finger(page,'glide',2);
+  const wings = page.locator('[data-control="glide"]');
+  const touch = (type,...touchPoints) => client.send('Input.dispatchTouchEvent',{type,touchPoints});
+  await touch('touchStart',jump); await advance(page,65);
+  await expect(wings).toHaveClass(/deployed/);
+  expect(await page.locator('#wing-fill').evaluate(el=>parseFloat(el.style.width))).toBeLessThan(100);
+  await touch('touchEnd'); await advance(page,9);
+  await expect(wings).not.toHaveClass(/deployed/);
+  await touch('touchStart',glide); await advance(page,9);
+  await expect(wings).toHaveClass(/deployed/);
+  await touch('touchEnd'); await page.getByRole('button',{name:'释放烟花'}).tap(); await advance(page,12);
+  await expect(page.locator('#touch-ammo')).toHaveText('0');
+  await expect(page.getByRole('button',{name:'释放烟花'})).toBeDisabled();
+  const dash = page.getByRole('button',{name:'冲刺',exact:true});
+  await dash.tap(); await advance(page,12); await expect(dash).toBeDisabled();
+  await expect(dash).toContainText('s');
+  await advance(page,120); await expect(dash).toBeEnabled();
+  const right = await finger(page,'right',1);
+  await touch('touchStart',right); await page.setViewportSize({width:844,height:390});
+  await expect(page.locator('.touch-deck .pressed')).toHaveCount(0);
+  await touch('touchEnd'); await ctx.close();
+});
+
+test('two thumbs complete four chapters using touch alone', async ({browser,baseURL}) => {
+  test.setTimeout(120_000);
+  const ctx = await browser.newContext({isMobile:true,hasTouch:true,viewport:{width:667,height:375}});
+  const page = await ctx.newPage(), client = await ctx.newCDPSession(page);
+  await controlledFrames(page); await page.goto(baseURL);
+  await page.getByRole('button',{name:'开始冒险'}).tap();
+  const touch = (type,...touchPoints) => client.send('Input.dispatchTouchEvent',{type,touchPoints});
+  for (let i=0;i<4;i++) {
+    await page.setViewportSize(i%2 ? {width:390,height:844} : {width:667,height:375});
+    const right = await finger(page,'right',1), buttons = {};
+    for (const name of ['jump','dash','glide','fire']) buttons[name] = await finger(page,name,2);
+    const run = createRun(i), gestures = [];
+    playRoute(run,undefined,input => {
+      const action = input.jump ? 'jump' : input.dashPressed ? 'dash' : input.firePressed ? 'fire' : input.glide ? 'glide' : null;
+      if (gestures.at(-1)?.action === action) gestures.at(-1).ticks++;
+      else gestures.push({action,ticks:1});
+    });
+    await page.evaluate(()=>window.gameFrame(0));
+    await touch('touchStart',right);
+    let held = null;
+    for (const {action,ticks} of gestures) {
+      if (held) await touch('touchEnd',buttons[held]);
+      if (action) await touch('touchStart',right,buttons[action]);
+      await advance(page,ticks);
+      held = action;
+    }
+    await touch('touchEnd'); await advance(page,96);
+    await expect(page.getByRole('heading',{name:i===3?'星夜抵达！':'顺利通关！'})).toBeVisible();
+    await expect(page.locator('.result-grid b').nth(1)).toHaveText(run.starCount+' / '+run.totalStars);
+    if (i<3) await page.getByRole('button',{name:'下一章'}).tap();
+  }
+  await page.getByRole('button',{name:'返回首页'}).tap(); await page.reload();
+  await expect(page.locator('#atlas-count')).toHaveText('4 / 4 章通关');
+  await ctx.close();
+});
 function planInputs(run,stop) {
   const groups = [];
   playRoute(run,stop,input => {
